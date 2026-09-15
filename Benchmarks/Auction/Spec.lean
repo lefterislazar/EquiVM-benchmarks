@@ -54,6 +54,54 @@ def localBytesLength (name : Ident) : Expr :=
 def errorStringPayload (name : Ident) : Expr :=
   .bytesSlice (.var name) (.intLit 4) (localBytesLength name)
 
+def errorStringReturndataLongEnough (name : Ident) : Expr :=
+  .binary .ge (localBytesLength name) (.intLit 68)
+
+def solcMaxU64Expr : Expr :=
+  .intLit (Int.ofNat ABI.solcMaxU64)
+
+def errorStringOffsetDecode (name : Ident) : Expr :=
+  .abiDecode uint256 (errorStringPayload name)
+
+def errorStringOffsetInBounds (name offsetName : Ident) : Expr :=
+  .binary .le (.binary .add (.var offsetName) (.intLit 36)) (localBytesLength name)
+
+def errorStringLengthWord (name offsetName : Ident) : Expr :=
+  .bytesSlice (errorStringPayload name) (.var offsetName)
+    (.binary .add (.var offsetName) (.intLit 32))
+
+def errorStringLengthDecode (name offsetName : Ident) : Expr :=
+  .abiDecode uint256 (errorStringLengthWord name offsetName)
+
+def errorStringPayloadInBounds (name offsetName lengthName : Ident) : Expr :=
+  .binary .le
+    (.binary .add (.binary .add (.var offsetName) (.var lengthName)) (.intLit 36))
+    (localBytesLength name)
+
+def solcWordAlignMaskExpr : Expr :=
+  .intLit (Int.ofNat (Ethereum.UInt256.size - 32))
+
+def wordRoundedSize (size : Expr) : Expr :=
+  .binary .bitAnd solcWordAlignMaskExpr (.binary .add size (.intLit 31))
+
+-- Internal helper parameters carry the free-memory cursor because the catch decoder checks its
+-- allocation against uint64. A preceding auction snapshot or call can advance it beyond 128.
+def advanceFreePtr (size : Expr) : Stmt :=
+  .assign .localVar { base := "_freePtr" } (.binary .add (.var "_freePtr") size)
+
+def errorStringRoundedAllocSize (offset length : Expr) : Expr :=
+  wordRoundedSize (.binary .add (.binary .add offset length) (.intLit 32))
+
+def errorStringNewFreePtr (offsetName lengthName : Ident) : Expr :=
+  .binary .add (.var "_freePtr")
+    (errorStringRoundedAllocSize (.var offsetName) (.var lengthName))
+
+def errorStringAllocationWithinU64 (offsetName lengthName : Ident) : Expr :=
+  .binary .le (errorStringNewFreePtr offsetName lengthName) solcMaxU64Expr
+
+def errorStringAllocationNoWrap (offsetName lengthName : Ident) : Expr :=
+  .binary .ge (errorStringNewFreePtr offsetName lengthName) (.var "_freePtr")
+
 def initializedRef : StorageRef := { base := "_initialized" }
 def initializingRef : StorageRef := { base := "_initializing" }
 def pausedRef : StorageRef := { base := "_paused" }
@@ -123,23 +171,36 @@ def storageDecls : List StorageDecl :=
 /-- `_safeTransferETHWithFallback(to, amount)`: raw value send; on failure wrap to WETH and transfer. -/
 def safeTransferETHWithFallback : FunctionDecl :=
   { name := "_safeTransferETHWithFallback"
-    params := [{ name := "to", ty := addr }, { name := "amount", ty := uint256 }]
-    returnType := []
+    params :=
+      [{ name := "to", ty := addr }, { name := "amount", ty := uint256 },
+        { name := "_freePtr", ty := uint256 }]
+    returnType := [uint256]
     body :=
-      [ .lowLevelCall (.var "to") (.var "amount") (.newBytes (.intLit 0)) "success" "_data",
+      [ advanceFreePtr (.intLit 32),
+        .lowLevelCall (.var "to") (.var "amount") (.newBytes (.intLit 0)) "success" "_data",
+        .ite (.binary .ne (localBytesLength "_data") (.intLit 0))
+          [ advanceFreePtr
+              (wordRoundedSize (.binary .add (localBytesLength "_data") (.intLit 32))) ]
+          [],
         .ite (.unary .not (.var "success"))
           (checkedExternalCallStmts (.storage wethRef) "deposit" (.var "amount") [] "_dep" ++
-          [ .externalCall (.storage wethRef) "transfer" (.intLit 0)
-              [.var "to", .var "amount"] "_xfer" ])
-          [] ] }
+          [ .lowLevelCall (.storage wethRef) (.intLit 0)
+              (.abiEncodeCall "transfer" [.var "to", .var "amount"])
+              "_transferSuccess" "_transferData",
+            .require (.var "_transferSuccess"),
+            advanceFreePtr (wordRoundedSize (localBytesLength "_transferData")),
+            .letDecl "_xfer" (some boolTy) (.abiDecode boolTy (.var "_transferData")) ])
+          [],
+        .return [.var "_freePtr"] ] }
 
 /-- `_settleAuction()`: snapshot the auction, settle it, burn/transfer the noun, and pay the owner. -/
 def settleAuctionFn : FunctionDecl :=
   { name := "_settleAuction"
-    params := []
-    returnType := []
+    params := [{ name := "_freePtr", ty := uint256 }]
+    returnType := [uint256]
     body :=
       [ .letDecl "_auction" none (.storage auctionRef),
+        advanceFreePtr (.intLit 192),
         .require (.binary .ne (auctionMemField "startTime") (.intLit 0)),
         .require (.unary .not (auctionMemField "settled")),
         .require (.binary .ge now (auctionMemField "endTime")),
@@ -151,13 +212,14 @@ def settleAuctionFn : FunctionDecl :=
             [.env .this, auctionMemField "bidder", auctionMemField "nounId"] "_tf"),
         .ite (.binary .gt (auctionMemField "amount") (.intLit 0))
           [ .internalCall "_safeTransferETHWithFallback"
-              [.storage ownerRef, auctionMemField "amount"] "_pay" ]
-          [] ] }
+              [.storage ownerRef, auctionMemField "amount", .var "_freePtr"] "_freePtr" ]
+          [],
+        .return [.var "_freePtr"] ] }
 
 /-- `_createAuction()`: `try nouns.mint()`; on `Error(string)` pause, on any other revert re-revert. -/
 def createAuctionFn : FunctionDecl :=
   { name := "_createAuction"
-    params := []
+    params := [{ name := "_freePtr", ty := uint256 }]
     returnType := []
     body :=
       [ .checkedCall (.storage nounsRef) "mint" (.intLit 0) [] "nounId"
@@ -173,7 +235,16 @@ def createAuctionFn : FunctionDecl :=
           "err"
           [ .ite (.binary .eq (.bytesSlice (.var "err") (.intLit 0) (.intLit 4))
                               (.bytesLit errorStringSelector))
-              [ .letDecl "_errString" (some .string) (.abiDecode .string (errorStringPayload "err")),
+              [ .require (errorStringReturndataLongEnough "err"),
+                .letDecl "_errOffset" (some uint256) (errorStringOffsetDecode "err"),
+                .require (.binary .le (.var "_errOffset") solcMaxU64Expr),
+                .require (errorStringOffsetInBounds "err" "_errOffset"),
+                .letDecl "_errLength" (some uint256) (errorStringLengthDecode "err" "_errOffset"),
+                .require (.binary .le (.var "_errLength") solcMaxU64Expr),
+                .require (errorStringPayloadInBounds "err" "_errOffset" "_errLength"),
+                .require (errorStringAllocationWithinU64 "_errOffset" "_errLength"),
+                .require (errorStringAllocationNoWrap "_errOffset" "_errLength"),
+                .letDecl "_errString" (some .string) (.abiDecode .string (errorStringPayload "err")),
                 .require (.unary .not (.storage pausedRef)),
                 .assign .storage pausedRef (.boolLit true) ]
               [ .require (.boolLit false) ] ] ] }
@@ -231,7 +302,7 @@ def createBidTransition : TransitionDecl :=
         .letDecl "lastBidder" (some addr) (auctionMemField "bidder"),
         .ite (.binary .ne (.var "lastBidder") zeroAddr)
           [ .internalCall "_safeTransferETHWithFallback"
-              [.var "lastBidder", auctionMemField "amount"] "_refund" ]
+              [.var "lastBidder", auctionMemField "amount", .intLit 320] "_refund" ]
           [],
         .assign .storage (aField "amount") (.env .callvalue),
         .assign .storage (aField "bidder") sender,
@@ -252,8 +323,8 @@ def settleAndCreateTransition : TransitionDecl :=
         .require (.binary .ne (.storage statusRef) entered),
         .assign .storage statusRef entered,
         .require (.unary .not (.storage pausedRef)),
-        .internalCall "_settleAuction" [] "_s",
-        .internalCall "_createAuction" [] "_c",
+        .internalCall "_settleAuction" [.intLit 128] "_s",
+        .internalCall "_createAuction" [.var "_s"] "_c",
         .assign .storage statusRef notEntered ] }
 
 /-- `settleAuction()` — whenPaused, nonReentrant. -/
@@ -266,7 +337,7 @@ def settleAuctionTransition : TransitionDecl :=
         .require (.storage pausedRef),
         .require (.binary .ne (.storage statusRef) entered),
         .assign .storage statusRef entered,
-        .internalCall "_settleAuction" [] "_s",
+        .internalCall "_settleAuction" [.intLit 128] "_s",
         .assign .storage statusRef notEntered ] }
 
 /-- `pause()` — onlyOwner; `_pause()` includes `whenNotPaused`. -/
@@ -292,7 +363,7 @@ def unpauseTransition : TransitionDecl :=
         .assign .storage pausedRef (.boolLit false),
         .ite (.binary .or (.binary .eq (.storage (aField "startTime")) (.intLit 0))
                           (.storage (aField "settled")))
-          [ .internalCall "_createAuction" [] "_c" ]
+          [ .internalCall "_createAuction" [.intLit 128] "_c" ]
           [] ] }
 
 /-- `setTimeBuffer(uint256)` — onlyOwner. -/
@@ -412,11 +483,9 @@ def auctionGetter : TransitionDecl :=
 
 /-! ## Contract and runtime ABI -/
 
-/-- Empty Solidity constructor; solc still emits the nonpayable deployment-value guard. -/
 def constructorDecl : ConstructorDecl :=
   { params := []
-    body :=
-      [ nonpayable ] }
+    body := [nonpayable] }
 
 def auctionContract : ContractDecl :=
   { name := "NounsAuctionHouse"

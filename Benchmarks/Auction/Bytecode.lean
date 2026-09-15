@@ -1,8 +1,7 @@
-import Benchmarks.Scaffolds.Auction.Spec
 import Ethereum.Semantics
 import Reasoning.JumpDest
 
-open Solm Ethereum Ethereum.EVM
+open Ethereum Ethereum.EVM
 
 /-! ## NounsAuctionHouse bytecode
 

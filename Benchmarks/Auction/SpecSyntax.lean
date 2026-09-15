@@ -1,4 +1,4 @@
-import Benchmarks.Scaffolds.Auction.Spec
+import Benchmarks.Auction.Spec
 import Solm.Notation
 
 /-!
@@ -50,17 +50,29 @@ def contractSyntax : ContractDecl := solidity% contract NounsAuctionHouse {
 
   constructor() { }
 
-  function _safeTransferETHWithFallback(address «to», uint256 amount) internal {
+  function _safeTransferETHWithFallback(address «to», uint256 amount, uint256 _freePtr)
+      internal returns (uint256) {
+    _freePtr = _freePtr + 32;
     (bool success, bytes memory _data) = «to».call{value: amount}(new bytes(0));
+    if (_data.length != 0) {
+      _freePtr = _freePtr +
+        ${wordRoundedSize (.binary .add (localBytesLength "_data") (.intLit 32))};
+    }
     if (!success) {
       require(weth.code.length > 0);
       var _dep = weth.deposit{value: amount}();
-      var _xfer = weth.transfer(«to», amount);
+      (bool _transferSuccess, bytes memory _transferData) =
+        weth.call{value: 0}(abi.encodeWithSelector(transfer, «to», amount));
+      require(_transferSuccess);
+      _freePtr = _freePtr + ${wordRoundedSize (localBytesLength "_transferData")};
+      bool _xfer = abi.decode(_transferData, (bool));
     }
+    return _freePtr;
   }
 
-  function _settleAuction() internal {
+  function _settleAuction(uint256 _freePtr) internal returns (uint256) {
     var _auction = auction;
+    _freePtr = _freePtr + 192;
     require(_auction.startTime != 0);
     require(!_auction.settled);
     require(block.timestamp >= _auction.endTime);
@@ -73,11 +85,12 @@ def contractSyntax : ContractDecl := solidity% contract NounsAuctionHouse {
       var _tf = nouns.transferFrom(address(this), _auction.bidder, _auction.nounId);
     }
     if (_auction.amount > 0) {
-      var _pay = _safeTransferETHWithFallback(_owner, _auction.amount);
+      var _freePtr = _safeTransferETHWithFallback(_owner, _auction.amount, _freePtr);
     }
+    return _freePtr;
   }
 
-  function _createAuction() internal {
+  function _createAuction(uint256 _freePtr) internal {
     try nouns.mint() returns (nounId) {
       uint256 startTime = block.timestamp;
       uint256 endTime = (startTime + duration) as uint256;
@@ -89,6 +102,15 @@ def contractSyntax : ContractDecl := solidity% contract NounsAuctionHouse {
       auction.settled = false;
     } catch (err) {
       if (err[0 : 4] == ${Expr.bytesLit errorStringSelector}) {
+        require(${errorStringReturndataLongEnough "err"});
+        uint256 _errOffset = ${errorStringOffsetDecode "err"};
+        require(_errOffset <= ${solcMaxU64Expr});
+        require(${errorStringOffsetInBounds "err" "_errOffset"});
+        uint256 _errLength = ${errorStringLengthDecode "err" "_errOffset"};
+        require(_errLength <= ${solcMaxU64Expr});
+        require(${errorStringPayloadInBounds "err" "_errOffset" "_errLength"});
+        require(${errorStringAllocationWithinU64 "_errOffset" "_errLength"});
+        require(${errorStringAllocationNoWrap "_errOffset" "_errLength"});
         string _errString = abi.decode(err[4 : err.length], (string));
         require(!_paused);
         _paused = true;
@@ -133,7 +155,7 @@ def contractSyntax : ContractDecl := solidity% contract NounsAuctionHouse {
       ((_auction.amount + ((_auction.amount * minBidIncrementPercentage) as uint256) / 100) as uint256));
     address lastBidder = _auction.bidder;
     if (lastBidder != address(0)) {
-      var _refund = _safeTransferETHWithFallback(lastBidder, _auction.amount);
+      var _refund = _safeTransferETHWithFallback(lastBidder, _auction.amount, 320);
     }
     auction.amount = msg.value;
     auction.bidder = msg.sender;
@@ -148,8 +170,8 @@ def contractSyntax : ContractDecl := solidity% contract NounsAuctionHouse {
     require(_status != 2);
     _status = 2;
     require(!_paused);
-    var _s = _settleAuction();
-    var _c = _createAuction();
+    var _s = _settleAuction(128);
+    var _c = _createAuction(_s);
     _status = 1;
   }
 
@@ -157,7 +179,7 @@ def contractSyntax : ContractDecl := solidity% contract NounsAuctionHouse {
     require(_paused);
     require(_status != 2);
     _status = 2;
-    var _s = _settleAuction();
+    var _s = _settleAuction(128);
     _status = 1;
   }
 
@@ -172,7 +194,7 @@ def contractSyntax : ContractDecl := solidity% contract NounsAuctionHouse {
     require(_paused);
     _paused = false;
     if (auction.startTime == 0 || auction.settled) {
-      var _c = _createAuction();
+      var _c = _createAuction(128);
     }
   }
 
