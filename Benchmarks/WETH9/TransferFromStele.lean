@@ -2,7 +2,7 @@ import Reasoning.WordArithmetic
 import Benchmarks.WETH9.TransferFromDefs
 
 /-!
-# WETH9 `transferFrom` source-level (Solm) body
+# WETH9 `transferFrom` source-level (Stele) body
 
 The `transferFromTransition.body` executed on `tfStore I`, in the three success branches
 (`src == caller`; `src ≠ caller ∧ allowance == uint(-1)`; `src ≠ caller ∧ allowance ≠ uint(-1)`)
@@ -10,7 +10,7 @@ and the two require reverts.  Each success lemma exposes the post-state accountM
 `wtfPostMap` tower the EVM produces, so the refinement bridge uses direct account-map equality.
 -/
 
-open Solm ABI Ethereum Ethereum.EVM Reasoning.Theory Reasoning.Reach
+open Stele ABI Ethereum Ethereum.EVM Reasoning.Theory Reasoning.Reach
 
 set_option maxRecDepth 2000000
 set_option maxHeartbeats 1000000
@@ -61,20 +61,20 @@ theorem tfStore_index_dst (I : ExecutionEnv) : (tfStore I)["dst"] = tfDstVal I :
 
 /-- Intermediate map after `allowance[src][caller] -= wad`. -/
 def tfAllowSt (evm : EVM.State) (I : ExecutionEnv) : EVM.State :=
-  Solm.EVM.storageStore evm evm.executionEnv.codeOwner (wtfAllowSlot I (tfSrcMasked I))
-    (UInt256.sub (Solm.EVM.storageLoad evm evm.executionEnv.codeOwner
+  Stele.EVM.storageStore evm evm.executionEnv.codeOwner (wtfAllowSlot I (tfSrcMasked I))
+    (UInt256.sub (Stele.EVM.storageLoad evm evm.executionEnv.codeOwner
       (wtfAllowSlot I (tfSrcMasked I))) (tfWadWord I))
 
 /-- Intermediate map after `balanceOf[src] -= wad`. -/
 def tfSrcSt (evm : EVM.State) (I : ExecutionEnv) : EVM.State :=
-  Solm.EVM.storageStore evm evm.executionEnv.codeOwner (wtfBalSlot (tfSrcMasked I))
-    (UInt256.sub (Solm.EVM.storageLoad evm evm.executionEnv.codeOwner
+  Stele.EVM.storageStore evm evm.executionEnv.codeOwner (wtfBalSlot (tfSrcMasked I))
+    (UInt256.sub (Stele.EVM.storageLoad evm evm.executionEnv.codeOwner
       (wtfBalSlot (tfSrcMasked I))) (tfWadWord I))
 
 /-- Intermediate map after `balanceOf[dst] += wad`. -/
 def tfDstSt (evm : EVM.State) (I : ExecutionEnv) : EVM.State :=
-  Solm.EVM.storageStore evm evm.executionEnv.codeOwner (wtfBalSlot (tfDstMasked I))
-    (UInt256.add (Solm.EVM.storageLoad evm evm.executionEnv.codeOwner
+  Stele.EVM.storageStore evm evm.executionEnv.codeOwner (wtfBalSlot (tfDstMasked I))
+    (UInt256.add (Stele.EVM.storageLoad evm evm.executionEnv.codeOwner
       (wtfBalSlot (tfDstMasked I))) (tfWadWord I))
 
 theorem tfAllowSt_co (evm : EVM.State) (I : ExecutionEnv) :
@@ -151,15 +151,15 @@ theorem tfEvalWad (evm : EVM.State) (I : ExecutionEnv) :
 theorem tfEvalSrcBal (evm : EVM.State) (I : ExecutionEnv) :
     evalExpr? config { contract := contract, locals := tfStore I } evm
       (.storage (balanceOfRef (.var "src"))) =
-      .ok (.int (Int.ofNat (Solm.EVM.storageLoad evm evm.executionEnv.codeOwner
+      .ok (.int (Int.ofNat (Stele.EVM.storageLoad evm evm.executionEnv.codeOwner
         (wtfBalSlot (tfSrcMasked I))).toNat)) := by
   refine evalExpr_storage_scalar_value
-    (solm := { contract := contract, locals := tfStore I }) (slot := balanceOfRef (.var "src"))
+    (stele := { contract := contract, locals := tfStore I }) (slot := balanceOfRef (.var "src"))
     (er := { base := "balanceOf",
              steps := [.mindex (.address (AccountAddress.ofNat (tfSrcWord I).toNat))] })
     (t := .int uint256Int)
     (loc := wordLoc (balanceOfSlot (.address (AccountAddress.ofNat (tfSrcWord I).toNat))))
-    (value := .int (Int.ofNat (Solm.EVM.storageLoad evm evm.executionEnv.codeOwner
+    (value := .int (Int.ofNat (Stele.EVM.storageLoad evm evm.executionEnv.codeOwner
       (wtfBalSlot (tfSrcMasked I))).toNat))
     (hbase := tfStore_get_balanceOf I) ?_ ?_ (by rfl) ?_
   · simp [evalStorageRef, evalStorageRefStep, balanceOfRef, tfSrcVal, valueToKey?,
@@ -172,15 +172,15 @@ theorem tfEvalSrcBal (evm : EVM.State) (I : ExecutionEnv) :
 theorem tfEvalDstBal (evm : EVM.State) (I : ExecutionEnv) :
     evalExpr? config { contract := contract, locals := tfStore I } evm
       (.storage (balanceOfRef (.var "dst"))) =
-      .ok (.int (Int.ofNat (Solm.EVM.storageLoad evm evm.executionEnv.codeOwner
+      .ok (.int (Int.ofNat (Stele.EVM.storageLoad evm evm.executionEnv.codeOwner
         (wtfBalSlot (tfDstMasked I))).toNat)) := by
   refine evalExpr_storage_scalar_value
-    (solm := { contract := contract, locals := tfStore I }) (slot := balanceOfRef (.var "dst"))
+    (stele := { contract := contract, locals := tfStore I }) (slot := balanceOfRef (.var "dst"))
     (er := { base := "balanceOf",
              steps := [.mindex (.address (AccountAddress.ofNat (tfDstWord I).toNat))] })
     (t := .int uint256Int)
     (loc := wordLoc (balanceOfSlot (.address (AccountAddress.ofNat (tfDstWord I).toNat))))
-    (value := .int (Int.ofNat (Solm.EVM.storageLoad evm evm.executionEnv.codeOwner
+    (value := .int (Int.ofNat (Stele.EVM.storageLoad evm evm.executionEnv.codeOwner
       (wtfBalSlot (tfDstMasked I))).toNat))
     (hbase := tfStore_get_balanceOf I) ?_ ?_ (by rfl) ?_
   · simp [evalStorageRef, evalStorageRefStep, balanceOfRef, tfDstVal, valueToKey?,
@@ -193,10 +193,10 @@ theorem tfEvalDstBal (evm : EVM.State) (I : ExecutionEnv) :
 theorem tfEvalAllow (evm : EVM.State) (I : ExecutionEnv) (hsrc : evm.executionEnv = I) :
     evalExpr? config { contract := contract, locals := tfStore I } evm
       (.storage (allowanceRef (.var "src") sender)) =
-      .ok (.int (Int.ofNat (Solm.EVM.storageLoad evm evm.executionEnv.codeOwner
+      .ok (.int (Int.ofNat (Stele.EVM.storageLoad evm evm.executionEnv.codeOwner
         (wtfAllowSlot I (tfSrcMasked I))).toNat)) := by
   refine evalExpr_storage_scalar_value
-    (solm := { contract := contract, locals := tfStore I })
+    (stele := { contract := contract, locals := tfStore I })
     (slot := allowanceRef (.var "src") sender)
     (er := { base := "allowance",
              steps := [.mindex (.address (AccountAddress.ofNat (tfSrcWord I).toNat)),
@@ -204,7 +204,7 @@ theorem tfEvalAllow (evm : EVM.State) (I : ExecutionEnv) (hsrc : evm.executionEn
     (t := .int uint256Int)
     (loc := wordLoc (allowanceSlot (.address (AccountAddress.ofNat (tfSrcWord I).toNat))
       (.address I.source)))
-    (value := .int (Int.ofNat (Solm.EVM.storageLoad evm evm.executionEnv.codeOwner
+    (value := .int (Int.ofNat (Stele.EVM.storageLoad evm evm.executionEnv.codeOwner
       (wtfAllowSlot I (tfSrcMasked I))).toNat))
     (hbase := tfStore_get_allowance I) ?_ ?_ (by rfl) ?_
   · simp [evalStorageRef, evalStorageRefStep, allowanceRef, sender, envValue, hsrc, tfSrcVal,
@@ -220,7 +220,7 @@ theorem tfEvalAllow (evm : EVM.State) (I : ExecutionEnv) (hsrc : evm.executionEn
 
 theorem tfEvalSrcBalGe_true (evm : EVM.State) (I : ExecutionEnv)
     (henough : (tfWadWord I).toNat ≤
-      (Solm.EVM.storageLoad evm evm.executionEnv.codeOwner (wtfBalSlot (tfSrcMasked I))).toNat) :
+      (Stele.EVM.storageLoad evm evm.executionEnv.codeOwner (wtfBalSlot (tfSrcMasked I))).toNat) :
     evalExpr? config { contract := contract, locals := tfStore I } evm
       (.binary .ge (.storage (balanceOfRef (.var "src"))) (.var "wad")) = .ok (.bool true) := by
   conv_lhs => unfold evalExpr?
@@ -229,7 +229,7 @@ theorem tfEvalSrcBalGe_true (evm : EVM.State) (I : ExecutionEnv)
   omega
 
 theorem tfEvalSrcBalGe_false (evm : EVM.State) (I : ExecutionEnv)
-    (hlt : (Solm.EVM.storageLoad evm evm.executionEnv.codeOwner
+    (hlt : (Stele.EVM.storageLoad evm evm.executionEnv.codeOwner
       (wtfBalSlot (tfSrcMasked I))).toNat < (tfWadWord I).toNat) :
     evalExpr? config { contract := contract, locals := tfStore I } evm
       (.binary .ge (.storage (balanceOfRef (.var "src"))) (.var "wad")) = .ok (.bool false) := by
@@ -255,7 +255,7 @@ theorem tfEvalSrcNeSender_false (evm : EVM.State) (I : ExecutionEnv)
   simp [EvalResult.bind, bind, evalExpr?, evalBinaryOp?, sender, envValue, tfSrcVal, heq]
 
 theorem tfEvalAllowNeMax_true (evm : EVM.State) (I : ExecutionEnv) (hsrc : evm.executionEnv = I)
-    (hnotMax : (Solm.EVM.storageLoad evm evm.executionEnv.codeOwner
+    (hnotMax : (Stele.EVM.storageLoad evm evm.executionEnv.codeOwner
       (wtfAllowSlot I (tfSrcMasked I))).toNat ≠ UInt256.size - 1) :
     evalExpr? config { contract := contract, locals := tfStore I } evm
       (.binary .ne (.storage (allowanceRef (.var "src") sender)) (.intLit maxUint256)) =
@@ -274,7 +274,7 @@ theorem tfEvalAllowNeMax_true (evm : EVM.State) (I : ExecutionEnv) (hsrc : evm.e
   rw [hmaxInt]; exact h
 
 theorem tfEvalAllowNeMax_false (evm : EVM.State) (I : ExecutionEnv) (hsrc : evm.executionEnv = I)
-    (hmax : (Solm.EVM.storageLoad evm evm.executionEnv.codeOwner
+    (hmax : (Stele.EVM.storageLoad evm evm.executionEnv.codeOwner
       (wtfAllowSlot I (tfSrcMasked I))).toNat = UInt256.size - 1) :
     evalExpr? config { contract := contract, locals := tfStore I } evm
       (.binary .ne (.storage (allowanceRef (.var "src") sender)) (.intLit maxUint256)) =
@@ -297,7 +297,7 @@ theorem tfEvalCond_skipSender (evm : EVM.State) (I : ExecutionEnv)
 
 theorem tfEvalCond_skipMax (evm : EVM.State) (I : ExecutionEnv) (hsrc : evm.executionEnv = I)
     (hne : AccountAddress.ofNat (tfSrcWord I).toNat ≠ evm.executionEnv.source)
-    (hmax : (Solm.EVM.storageLoad evm evm.executionEnv.codeOwner
+    (hmax : (Stele.EVM.storageLoad evm evm.executionEnv.codeOwner
       (wtfAllowSlot I (tfSrcMasked I))).toNat = UInt256.size - 1) :
     evalExpr? config { contract := contract, locals := tfStore I } evm
       (.binary .and (.binary .ne (.var "src") sender)
@@ -311,7 +311,7 @@ theorem tfEvalCond_skipMax (evm : EVM.State) (I : ExecutionEnv) (hsrc : evm.exec
 
 theorem tfEvalCond_spend (evm : EVM.State) (I : ExecutionEnv) (hsrc : evm.executionEnv = I)
     (hne : AccountAddress.ofNat (tfSrcWord I).toNat ≠ evm.executionEnv.source)
-    (hnotMax : (Solm.EVM.storageLoad evm evm.executionEnv.codeOwner
+    (hnotMax : (Stele.EVM.storageLoad evm evm.executionEnv.codeOwner
       (wtfAllowSlot I (tfSrcMasked I))).toNat ≠ UInt256.size - 1) :
     evalExpr? config { contract := contract, locals := tfStore I } evm
       (.binary .and (.binary .ne (.var "src") sender)
@@ -324,7 +324,7 @@ theorem tfEvalCond_spend (evm : EVM.State) (I : ExecutionEnv) (hsrc : evm.execut
   rfl
 
 theorem tfEvalAllowGeWad_true (evm : EVM.State) (I : ExecutionEnv) (hsrc : evm.executionEnv = I)
-    (hle : (tfWadWord I).toNat ≤ (Solm.EVM.storageLoad evm evm.executionEnv.codeOwner
+    (hle : (tfWadWord I).toNat ≤ (Stele.EVM.storageLoad evm evm.executionEnv.codeOwner
       (wtfAllowSlot I (tfSrcMasked I))).toNat) :
     evalExpr? config { contract := contract, locals := tfStore I } evm
       (.binary .ge (.storage (allowanceRef (.var "src") sender)) (.var "wad")) =
@@ -335,7 +335,7 @@ theorem tfEvalAllowGeWad_true (evm : EVM.State) (I : ExecutionEnv) (hsrc : evm.e
   omega
 
 theorem tfEvalAllowGeWad_false (evm : EVM.State) (I : ExecutionEnv) (hsrc : evm.executionEnv = I)
-    (hlt : (Solm.EVM.storageLoad evm evm.executionEnv.codeOwner
+    (hlt : (Stele.EVM.storageLoad evm evm.executionEnv.codeOwner
       (wtfAllowSlot I (tfSrcMasked I))).toNat < (tfWadWord I).toNat) :
     evalExpr? config { contract := contract, locals := tfStore I } evm
       (.binary .ge (.storage (allowanceRef (.var "src") sender)) (.var "wad")) =
@@ -350,7 +350,7 @@ theorem tfEvalAllowGeWad_false (evm : EVM.State) (I : ExecutionEnv) (hsrc : evm.
 theorem tfEvalSrcSubRaw (evm : EVM.State) (I : ExecutionEnv) :
     evalExpr? config { contract := contract, locals := tfStore I } evm
       (.binary .sub (.storage (balanceOfRef (.var "src"))) (.var "wad")) =
-      .ok (.int (Int.ofNat (Solm.EVM.storageLoad evm evm.executionEnv.codeOwner
+      .ok (.int (Int.ofNat (Stele.EVM.storageLoad evm evm.executionEnv.codeOwner
         (wtfBalSlot (tfSrcMasked I))).toNat - Int.ofNat (tfWadWord I).toNat)) := by
   conv_lhs => unfold evalExpr?
   rw [tfEvalSrcBal, tfEvalWad]
@@ -359,7 +359,7 @@ theorem tfEvalSrcSubRaw (evm : EVM.State) (I : ExecutionEnv) :
 theorem tfEvalDstAddRaw (evm : EVM.State) (I : ExecutionEnv) :
     evalExpr? config { contract := contract, locals := tfStore I } evm
       (.binary .add (.storage (balanceOfRef (.var "dst"))) (.var "wad")) =
-      .ok (.int (Int.ofNat (Solm.EVM.storageLoad evm evm.executionEnv.codeOwner
+      .ok (.int (Int.ofNat (Stele.EVM.storageLoad evm evm.executionEnv.codeOwner
         (wtfBalSlot (tfDstMasked I))).toNat + Int.ofNat (tfWadWord I).toNat)) := by
   conv_lhs => unfold evalExpr?
   rw [tfEvalDstBal, tfEvalWad]
@@ -368,7 +368,7 @@ theorem tfEvalDstAddRaw (evm : EVM.State) (I : ExecutionEnv) :
 theorem tfEvalAllowSubRaw (evm : EVM.State) (I : ExecutionEnv) (hsrc : evm.executionEnv = I) :
     evalExpr? config { contract := contract, locals := tfStore I } evm
       (.binary .sub (.storage (allowanceRef (.var "src") sender)) (.var "wad")) =
-      .ok (.int (Int.ofNat (Solm.EVM.storageLoad evm evm.executionEnv.codeOwner
+      .ok (.int (Int.ofNat (Stele.EVM.storageLoad evm evm.executionEnv.codeOwner
         (wtfAllowSlot I (tfSrcMasked I))).toNat - Int.ofNat (tfWadWord I).toNat)) := by
   conv_lhs => unfold evalExpr?
   rw [tfEvalAllow evm I hsrc, tfEvalWad]
@@ -377,7 +377,7 @@ theorem tfEvalAllowSubRaw (evm : EVM.State) (I : ExecutionEnv) (hsrc : evm.execu
 theorem tfAssignSrc (evm : EVM.State) (I : ExecutionEnv) :
     assignStorageRef? config { contract := contract, locals := tfStore I } evm
       .storage (balanceOfRef (.var "src"))
-      (.int (Int.ofNat (Solm.EVM.storageLoad evm evm.executionEnv.codeOwner
+      (.int (Int.ofNat (Stele.EVM.storageLoad evm evm.executionEnv.codeOwner
         (wtfBalSlot (tfSrcMasked I))).toNat - Int.ofNat (tfWadWord I).toNat)) =
       .ok ({ contract := contract, locals := tfStore I }, tfSrcSt evm I) := by
   refine assignStorageRef_storage_scalar_value (hleaf := by simp [uint256St, uint8St])
@@ -397,7 +397,7 @@ theorem tfAssignSrc (evm : EVM.State) (I : ExecutionEnv) :
 theorem tfAssignDst (evm : EVM.State) (I : ExecutionEnv) :
     assignStorageRef? config { contract := contract, locals := tfStore I } evm
       .storage (balanceOfRef (.var "dst"))
-      (.int (Int.ofNat (Solm.EVM.storageLoad evm evm.executionEnv.codeOwner
+      (.int (Int.ofNat (Stele.EVM.storageLoad evm evm.executionEnv.codeOwner
         (wtfBalSlot (tfDstMasked I))).toNat + Int.ofNat (tfWadWord I).toNat)) =
       .ok ({ contract := contract, locals := tfStore I }, tfDstSt evm I) := by
   refine assignStorageRef_storage_scalar_value (hleaf := by simp [uint256St, uint8St])
@@ -417,7 +417,7 @@ theorem tfAssignDst (evm : EVM.State) (I : ExecutionEnv) :
 theorem tfAssignAllow (evm : EVM.State) (I : ExecutionEnv) (hsrc : evm.executionEnv = I) :
     assignStorageRef? config { contract := contract, locals := tfStore I } evm
       .storage (allowanceRef (.var "src") sender)
-      (.int (Int.ofNat (Solm.EVM.storageLoad evm evm.executionEnv.codeOwner
+      (.int (Int.ofNat (Stele.EVM.storageLoad evm evm.executionEnv.codeOwner
         (wtfAllowSlot I (tfSrcMasked I))).toNat - Int.ofNat (tfWadWord I).toNat)) =
       .ok ({ contract := contract, locals := tfStore I }, tfAllowSt evm I) := by
   refine assignStorageRef_storage_scalar_value (hleaf := by simp [uint256St, uint8St])
@@ -439,7 +439,7 @@ theorem tfAssignAllow (evm : EVM.State) (I : ExecutionEnv) (hsrc : evm.execution
       storageLocStore_uint256_int, tfAllowSlot_eq, wordOfInt_sub_natCasts]
 
 /-- Body, case `src == msg.sender`: the `&&` short-circuits, no allowance spend. -/
-theorem weth9TFSolmSkipSenderSplit {σ σ₀ A I} {g : Sat256}
+theorem weth9TFSteleSkipSenderSplit {σ σ₀ A I} {g : Sat256}
     (hwv : I.weiValue = ⟨0⟩)
     (hsrcCaller : AccountAddress.ofNat (tfSrcWord I).toNat = I.source)
     (henough : (tfWadWord I).toNat ≤ (tfBalSrcWord I σ).toNat) :
@@ -452,7 +452,7 @@ theorem weth9TFSolmSkipSenderSplit {σ σ₀ A I} {g : Sat256}
   have hco : (initState σ σ₀ g A I).executionEnv.codeOwner = I.codeOwner := rfl
   have hwv' : (initState σ σ₀ g A I).executionEnv.weiValue = ⟨0⟩ := by rw [hsrc]; exact hwv
   have hsrcSource : (initState σ σ₀ g A I).executionEnv.source = I.source := by rw [hsrc]
-  have hloadSrc : Solm.EVM.storageLoad (initState σ σ₀ g A I)
+  have hloadSrc : Stele.EVM.storageLoad (initState σ σ₀ g A I)
       (initState σ σ₀ g A I).executionEnv.codeOwner (wtfBalSlot (tfSrcMasked I))
       = tfBalSrcWord I σ := by rw [storageLoad_eq_solcSlotWord_of_codeOwner_eq _ I _ hco]; rfl
   have hprefix {result : ExecResult}
@@ -492,7 +492,7 @@ theorem weth9TFSolmSkipSenderSplit {σ σ₀ A I} {g : Sat256}
       (ExecBlock.consStatic (ExecStmt.assignStatic (tfEvalSrcSubRaw _ I)
         (tfAssignSrc _ I) hperm)))
 
-theorem weth9TFSolmSkipSender {σ σ₀ A I} {g : Sat256}
+theorem weth9TFSteleSkipSender {σ σ₀ A I} {g : Sat256}
     (hwv : I.weiValue = ⟨0⟩)
     (hsrcCaller : AccountAddress.ofNat (tfSrcWord I).toNat = I.source)
     (henough : (tfWadWord I).toNat ≤ (tfBalSrcWord I σ).toNat) :
@@ -500,10 +500,10 @@ theorem weth9TFSolmSkipSender {σ σ₀ A I} {g : Sat256}
       transferFromTransition.body (.returned cs evmPost (some [.bool true]))
       ∧ evmPost.accountMap = wtfPostMap I σ (tfSrcMasked I) (tfDstMasked I) (tfWadWord I)
       :=
-  (weth9TFSolmSkipSenderSplit hwv hsrcCaller henough).1
+  (weth9TFSteleSkipSenderSplit hwv hsrcCaller henough).1
 
 /-- Body, case `src ≠ msg.sender ∧ allowance == uint(-1)`: no allowance spend. -/
-theorem weth9TFSolmSkipMaxSplit {σ σ₀ A I} {g : Sat256}
+theorem weth9TFSteleSkipMaxSplit {σ σ₀ A I} {g : Sat256}
     (hwv : I.weiValue = ⟨0⟩)
     (hsrcNe : AccountAddress.ofNat (tfSrcWord I).toNat ≠ I.source)
     (hmax : (tfAllowWord I σ).toNat = UInt256.size - 1)
@@ -517,10 +517,10 @@ theorem weth9TFSolmSkipMaxSplit {σ σ₀ A I} {g : Sat256}
   have hco : (initState σ σ₀ g A I).executionEnv.codeOwner = I.codeOwner := rfl
   have hwv' : (initState σ σ₀ g A I).executionEnv.weiValue = ⟨0⟩ := by rw [hsrc]; exact hwv
   have hsrcSource : (initState σ σ₀ g A I).executionEnv.source = I.source := by rw [hsrc]
-  have hloadSrc : Solm.EVM.storageLoad (initState σ σ₀ g A I)
+  have hloadSrc : Stele.EVM.storageLoad (initState σ σ₀ g A I)
       (initState σ σ₀ g A I).executionEnv.codeOwner (wtfBalSlot (tfSrcMasked I))
       = tfBalSrcWord I σ := by rw [storageLoad_eq_solcSlotWord_of_codeOwner_eq _ I _ hco]; rfl
-  have hloadAllow : Solm.EVM.storageLoad (initState σ σ₀ g A I)
+  have hloadAllow : Stele.EVM.storageLoad (initState σ σ₀ g A I)
       (initState σ σ₀ g A I).executionEnv.codeOwner (wtfAllowSlot I (tfSrcMasked I))
       = tfAllowWord I σ := by rw [storageLoad_eq_solcSlotWord_of_codeOwner_eq _ I _ hco]; rfl
   have hprefix {result : ExecResult}
@@ -560,7 +560,7 @@ theorem weth9TFSolmSkipMaxSplit {σ σ₀ A I} {g : Sat256}
       (ExecBlock.consStatic (ExecStmt.assignStatic (tfEvalSrcSubRaw _ I)
         (tfAssignSrc _ I) hperm)))
 
-theorem weth9TFSolmSkipMax {σ σ₀ A I} {g : Sat256}
+theorem weth9TFSteleSkipMax {σ σ₀ A I} {g : Sat256}
     (hwv : I.weiValue = ⟨0⟩)
     (hsrcNe : AccountAddress.ofNat (tfSrcWord I).toNat ≠ I.source)
     (hmax : (tfAllowWord I σ).toNat = UInt256.size - 1)
@@ -569,10 +569,10 @@ theorem weth9TFSolmSkipMax {σ σ₀ A I} {g : Sat256}
       transferFromTransition.body (.returned cs evmPost (some [.bool true]))
       ∧ evmPost.accountMap = wtfPostMap I σ (tfSrcMasked I) (tfDstMasked I) (tfWadWord I)
       :=
-  (weth9TFSolmSkipMaxSplit hwv hsrcNe hmax henough).1
+  (weth9TFSteleSkipMaxSplit hwv hsrcNe hmax henough).1
 
 /-- Body, case `src ≠ msg.sender ∧ allowance ≠ uint(-1) ∧ allowance ≥ wad`: spend the allowance. -/
-theorem weth9TFSolmSpendSplit {σ σ₀ A I} {g : Sat256}
+theorem weth9TFSteleSpendSplit {σ σ₀ A I} {g : Sat256}
     (hwv : I.weiValue = ⟨0⟩)
     (hsrcNe : AccountAddress.ofNat (tfSrcWord I).toNat ≠ I.source)
     (hnotMax : (tfAllowWord I σ).toNat ≠ UInt256.size - 1)
@@ -588,10 +588,10 @@ theorem weth9TFSolmSpendSplit {σ σ₀ A I} {g : Sat256}
   have hco : (initState σ σ₀ g A I).executionEnv.codeOwner = I.codeOwner := rfl
   have hwv' : (initState σ σ₀ g A I).executionEnv.weiValue = ⟨0⟩ := by rw [hsrc]; exact hwv
   have hsrcSource : (initState σ σ₀ g A I).executionEnv.source = I.source := by rw [hsrc]
-  have hloadSrc : Solm.EVM.storageLoad (initState σ σ₀ g A I)
+  have hloadSrc : Stele.EVM.storageLoad (initState σ σ₀ g A I)
       (initState σ σ₀ g A I).executionEnv.codeOwner (wtfBalSlot (tfSrcMasked I))
       = tfBalSrcWord I σ := by rw [storageLoad_eq_solcSlotWord_of_codeOwner_eq _ I _ hco]; rfl
-  have hloadAllow : Solm.EVM.storageLoad (initState σ σ₀ g A I)
+  have hloadAllow : Stele.EVM.storageLoad (initState σ σ₀ g A I)
       (initState σ σ₀ g A I).executionEnv.codeOwner (wtfAllowSlot I (tfSrcMasked I))
       = tfAllowWord I σ := by rw [storageLoad_eq_solcSlotWord_of_codeOwner_eq _ I _ hco]; rfl
   have hprefix {result : ExecResult}
@@ -634,7 +634,7 @@ theorem weth9TFSolmSpendSplit {σ σ₀ A I} {g : Sat256}
         (ExecBlock.consNormal (ExecStmt.requireTrue hallow)
           (ExecBlock.consStatic (ExecStmt.assignStatic hvalue hassign hperm))))))
 
-theorem weth9TFSolmSpend {σ σ₀ A I} {g : Sat256}
+theorem weth9TFSteleSpend {σ σ₀ A I} {g : Sat256}
     (hwv : I.weiValue = ⟨0⟩)
     (hsrcNe : AccountAddress.ofNat (tfSrcWord I).toNat ≠ I.source)
     (hnotMax : (tfAllowWord I σ).toNat ≠ UInt256.size - 1)
@@ -645,10 +645,10 @@ theorem weth9TFSolmSpend {σ σ₀ A I} {g : Sat256}
       ∧ evmPost.accountMap
           = wtfPostMap I (tfAllowDebitMap I σ) (tfSrcMasked I) (tfDstMasked I) (tfWadWord I)
       :=
-  (weth9TFSolmSpendSplit hwv hsrcNe hnotMax hallowEnough henough).1
+  (weth9TFSteleSpendSplit hwv hsrcNe hnotMax hallowEnough henough).1
 
 /-- Body, revert case `balanceOf[src] < wad`. -/
-theorem weth9TFSolmRevBal {σ σ₀ A I} {g : Sat256}
+theorem weth9TFSteleRevBal {σ σ₀ A I} {g : Sat256}
     (hwv : I.weiValue = ⟨0⟩)
     (hlt : (tfBalSrcWord I σ).toNat < (tfWadWord I).toNat) :
     ExecTransitionBody config contract (initState σ σ₀ g A I) (tfStore I)
@@ -656,7 +656,7 @@ theorem weth9TFSolmRevBal {σ σ₀ A I} {g : Sat256}
   have hsrc : (initState σ σ₀ g A I).executionEnv = I := rfl
   have hco : (initState σ σ₀ g A I).executionEnv.codeOwner = I.codeOwner := rfl
   have hwv' : (initState σ σ₀ g A I).executionEnv.weiValue = ⟨0⟩ := by rw [hsrc]; exact hwv
-  have hloadSrc : Solm.EVM.storageLoad (initState σ σ₀ g A I)
+  have hloadSrc : Stele.EVM.storageLoad (initState σ σ₀ g A I)
       (initState σ σ₀ g A I).executionEnv.codeOwner (wtfBalSlot (tfSrcMasked I))
       = tfBalSrcWord I σ := by rw [storageLoad_eq_solcSlotWord_of_codeOwner_eq _ I _ hco]; rfl
   refine ExecFuncBody.execBlockRevert ?_
@@ -667,7 +667,7 @@ theorem weth9TFSolmRevBal {σ σ₀ A I} {g : Sat256}
       (tfEvalSrcBalGe_false (initState σ σ₀ g A I) I (by rw [hloadSrc]; exact hlt)))
 
 /-- Body, revert case `src ≠ msg.sender ∧ allowance ≠ uint(-1) ∧ allowance < wad`. -/
-theorem weth9TFSolmRevAllow {σ σ₀ A I} {g : Sat256}
+theorem weth9TFSteleRevAllow {σ σ₀ A I} {g : Sat256}
     (hwv : I.weiValue = ⟨0⟩)
     (hsrcNe : AccountAddress.ofNat (tfSrcWord I).toNat ≠ I.source)
     (hnotMax : (tfAllowWord I σ).toNat ≠ UInt256.size - 1)
@@ -679,10 +679,10 @@ theorem weth9TFSolmRevAllow {σ σ₀ A I} {g : Sat256}
   have hco : (initState σ σ₀ g A I).executionEnv.codeOwner = I.codeOwner := rfl
   have hwv' : (initState σ σ₀ g A I).executionEnv.weiValue = ⟨0⟩ := by rw [hsrc]; exact hwv
   have hsrcSource : (initState σ σ₀ g A I).executionEnv.source = I.source := by rw [hsrc]
-  have hloadSrc : Solm.EVM.storageLoad (initState σ σ₀ g A I)
+  have hloadSrc : Stele.EVM.storageLoad (initState σ σ₀ g A I)
       (initState σ σ₀ g A I).executionEnv.codeOwner (wtfBalSlot (tfSrcMasked I))
       = tfBalSrcWord I σ := by rw [storageLoad_eq_solcSlotWord_of_codeOwner_eq _ I _ hco]; rfl
-  have hloadAllow : Solm.EVM.storageLoad (initState σ σ₀ g A I)
+  have hloadAllow : Stele.EVM.storageLoad (initState σ σ₀ g A I)
       (initState σ σ₀ g A I).executionEnv.codeOwner (wtfAllowSlot I (tfSrcMasked I))
       = tfAllowWord I σ := by rw [storageLoad_eq_solcSlotWord_of_codeOwner_eq _ I _ hco]; rfl
   refine ExecFuncBody.execBlockRevert ?_
